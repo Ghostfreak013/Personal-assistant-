@@ -13,7 +13,7 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Extract Project Zip (if uploaded as .zip)
+      - name: Extract Project Zip & Auto-Configure AndroidX
         id: prep
         run: |
           ZIP_FILE=""
@@ -28,11 +28,20 @@ jobs:
             mkdir -p extracted_project
             unzip -o "$ZIP_FILE" -d extracted_project
             BUILD_DIR=$(dirname "$(find extracted_project -maxdepth 3 -name 'settings.gradle' | head -n 1)")
-            echo "PROJECT_DIR=$BUILD_DIR" >> $GITHUB_OUTPUT
           else
             echo "No zip file found — building directly from repository root."
-            echo "PROJECT_DIR=." >> $GITHUB_OUTPUT
+            BUILD_DIR="."
           fi
+
+          echo "PROJECT_DIR=$BUILD_DIR" >> $GITHUB_OUTPUT
+
+          printf "org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8\nandroid.useAndroidX=true\nandroid.enableJetifier=true\nandroid.nonTransitiveRClass=true\n" > "$BUILD_DIR/gradle.properties"
+
+          if [ -f "$BUILD_DIR/app/src/main/AndroidManifest.xml" ]; then
+            sed -i 's/package="com.aahna.assistant"//g' "$BUILD_DIR/app/src/main/AndroidManifest.xml"
+          fi
+
+          touch "$BUILD_DIR/app/proguard-rules.pro"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
