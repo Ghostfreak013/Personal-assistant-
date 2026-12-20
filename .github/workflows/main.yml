@@ -1,4 +1,4 @@
-name: Build A.A.H.N.A. Android APK from Zip
+name: Build Aanu AI Android APK from Zip
 
 on:
   push:
@@ -13,61 +13,52 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Extract Project Zip & Auto-Configure AndroidX
-        id: prep
+      - name: Extract Project Zip
         run: |
-          ZIP_FILE=""
-          if [ -f "aahna_voice_assistant_apk_project.zip" ]; then
-            ZIP_FILE="aahna_voice_assistant_apk_project.zip"
-          else
-            ZIP_FILE=$(ls *.zip 2>/dev/null | head -n 1 || true)
+          ZIP_FILE=$(ls *.zip | head -n 1)
+          if [ -z "$ZIP_FILE" ]; then
+            echo "No .zip file found in repository root!"
+            exit 1
           fi
+          echo "Extracting $ZIP_FILE..."
+          mkdir -p extracted_project
+          unzip -o "$ZIP_FILE" -d extracted_project
 
-          if [ -n "$ZIP_FILE" ]; then
-            echo "Found zip file: $ZIP_FILE — extracting..."
-            mkdir -p extracted_project
-            unzip -o "$ZIP_FILE" -d extracted_project
-            BUILD_DIR=$(dirname "$(find extracted_project -maxdepth 3 -name 'settings.gradle' | head -n 1)")
-          else
-            echo "No zip file found — building directly from repository root."
-            BUILD_DIR="."
-          fi
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
 
-          echo "PROJECT_DIR=$BUILD_DIR" >> $GITHUB_OUTPUT
-
-          printf "org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8\nandroid.useAndroidX=true\nandroid.enableJetifier=true\nandroid.nonTransitiveRClass=true\n" > "$BUILD_DIR/gradle.properties"
-
-          if [ -f "$BUILD_DIR/app/src/main/AndroidManifest.xml" ]; then
-            sed -i 's/package="com.aahna.assistant"//g' "$BUILD_DIR/app/src/main/AndroidManifest.xml"
-          fi
-
-          touch "$BUILD_DIR/app/proguard-rules.pro"
-
-      - name: Set up JDK 17
+      - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
-          java-version: '17'
           distribution: 'temurin'
+          java-version: '21'
 
-      - name: Accept Pre-installed Android SDK Licenses
+      - name: Install Dependencies & Add Android Platform
+        working-directory: extracted_project
         run: |
-          SDK_MANAGER=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools" -name sdkmanager | head -n 1)
-          if [ -n "$SDK_MANAGER" ]; then
-            yes | "$SDK_MANAGER" --licenses > /dev/null 2>&1 || true
+          npm install
+          if [ ! -d "android" ]; then
+            npx cap add android
           fi
 
-      - name: Set up Gradle 8.5
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.5'
+      - name: Configure Android Permissions, Mic & Icon
+        working-directory: extracted_project
+        run: python3 scripts/configure_android.py
+
+      - name: Sync Capacitor
+        working-directory: extracted_project
+        run: npx cap sync android
 
       - name: Build Debug APK
-        working-directory: ${{ steps.prep.outputs.PROJECT_DIR }}
-        run: gradle assembleDebug --no-daemon
+        working-directory: extracted_project/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
 
-      - name: Upload A.A.H.N.A. APK Artifact
+      - name: Upload Aanu AI APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Aahna-Assistant-Debug-APK
-          path: ${{ steps.prep.outputs.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+          name: AanuAI-v1.0.0-APK
+          path: extracted_project/android/app/build/outputs/apk/debug/app-debug.apk
