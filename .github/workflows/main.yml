@@ -1,28 +1,37 @@
-name: Build Aanu AI Android APK from Zip
+name: Build Aahna AI Signed Release APK
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main ]
+    paths:
+      - '*.zip'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
-  build-apk:
+  build-release-apk:
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Extract Project Zip
+      - name: Extract Latest Project Zip
         run: |
-          ZIP_FILE=$(ls *.zip | head -n 1)
-          if [ -z "$ZIP_FILE" ]; then
-            echo "No .zip file found in repository root!"
-            exit 1
-          fi
-          echo "Extracting $ZIP_FILE..."
+          ZIP_FILE=$(ls -t *.zip | head -n 1)
+          echo "Extracting $ZIP_FILE"
           mkdir -p extracted_project
           unzip -o "$ZIP_FILE" -d extracted_project
+
+      - name: Read App Version
+        id: ver
+        working-directory: extracted_project
+        run: |
+          VER=$(node -p "require('./package.json').version")
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "Building Aahna AI v$VER"
 
       - name: Set up Node.js 22
         uses: actions/setup-node@v4
@@ -39,11 +48,9 @@ jobs:
         working-directory: extracted_project
         run: |
           npm install
-          if [ ! -d "android" ]; then
-            npx cap add android
-          fi
+          npx cap add android
 
-      - name: Configure Android Permissions, Mic & Icon
+      - name: Configure Android Permissions, Icons & Release Signing
         working-directory: extracted_project
         run: python3 scripts/configure_android.py
 
@@ -51,14 +58,29 @@ jobs:
         working-directory: extracted_project
         run: npx cap sync android
 
-      - name: Build Debug APK
+      - name: Build Signed Release APK
         working-directory: extracted_project/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleRelease
 
-      - name: Upload Aanu AI APK Artifact
+      - name: Rename Release APK
+        working-directory: extracted_project
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk "Aahna-AI-v${{ steps.ver.outputs.version }}-release.apk"
+
+      - name: Upload Release APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AanuAI-v1.0.0-APK
-          path: extracted_project/android/app/build/outputs/apk/debug/app-debug.apk
+          name: Aahna-AI-v${{ steps.ver.outputs.version }}-release
+          path: extracted_project/Aahna-AI-v${{ steps.ver.outputs.version }}-release.apk
+
+      - name: Publish GitHub Release (For Inbuilt OTA Updater)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.version }}
+          name: Aahna AI v${{ steps.ver.outputs.version }}
+          files: extracted_project/Aahna-AI-v${{ steps.ver.outputs.version }}-release.apk
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
